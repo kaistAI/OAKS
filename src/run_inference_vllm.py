@@ -54,14 +54,24 @@ def load_corpus_from_file(corpus_file: str, args: argparse.Namespace, n_data: in
                 for question_text, qa in corpus_item['data']['qas'].items():
                     qid = qa['question_id']
                     corpus_id, question_idx = qid.split("_")
+                    end = int(chunk_idx) + 1  # exclusive
+                    start = max(0, end - args.rolling) if args.rolling else 0
                     if args.rag_corpus_path is not None:
                         all_chunk_texts = rag_retrieved_corpus[corpus_id][f"{corpus_id}_{chunk_idx}_{question_idx}"]
-                        filtered_chunk_texts = [chunk_text for chunk_text in all_chunk_texts if chunk_text['doc_id'] <= int(chunk_idx)][:args.rag_k]
-                        chunk_text = "\n".join([r['text'] for r in filtered_chunk_texts])
-                        chunk_text = "- Retrieved context:\n" + chunk_text
+                        if args.rolling:
+                            # Most recent N chunks + top-k chunks retrieved from before that window
+                            filtered_chunk_texts = [r for r in all_chunk_texts if r['doc_id'] < start][:args.rag_k]
+                            chunk_text = ""
+                            if filtered_chunk_texts:
+                                chunk_text = "- Retrieved Chunks:\n" + "\n".join([r['text'] for r in filtered_chunk_texts])
+                            recent_texts = [f"# chunk index: {i}, context: {chunk_texts[i]}" for i in range(start, end)]
+                            chunk_text += "\n\n # Recent Chunks: " + "\n".join(recent_texts)
+                        else:
+                            filtered_chunk_texts = [r for r in all_chunk_texts if r['doc_id'] < end][:args.rag_k]
+                            chunk_text = "- Retrieved context:\n" + "\n".join([r['text'] for r in filtered_chunk_texts])
                         question_text = f"Current Head Index : {chunk_idx}, question: {question_text}"           
                     else:
-                        chunk_text = "\n".join(chunk_texts[:int(chunk_idx)+1])
+                        chunk_text = "\n".join(chunk_texts[start:end])
                         
                     gt_answer = qa['chunk_to_answer'][chunk_idx]
                     question_item ={
@@ -76,7 +86,7 @@ def load_corpus_from_file(corpus_file: str, args: argparse.Namespace, n_data: in
                         gt_answer_option = to_option(qa['options'].index(gt_answer))
                         question_item['options_text'] = options_text
                         question_item['gt_answer'] = gt_answer_option
-                        question_item['gt_answer_text'] = gt_answer
+                        question_item['gt_answer_option'] = gt_answer
                     
                     corpus.append(question_item)
                     
@@ -161,6 +171,9 @@ def generate_answers_for_documents_batch(
 
     if max_documents and max_documents < len(documents):
         documents = documents[:max_documents]
+    
+    if not batch_size:
+        batch_size = max(1, len(documents))  # process everything in a single batch
     
     print(f"Generating answers for {len(documents)} documents in batches of {batch_size}...")
     
@@ -327,7 +340,7 @@ def create_parser():
         "--rolling",
         type=int,
         default=None,
-        help="Number of chunks to roll over for rolling context",
+        help="Use only the most recent N chunks as context (default: all chunks so far)",
     )
     
     # Required corpus file argument
@@ -383,7 +396,7 @@ def create_parser():
         "--batch-size",
         type=int,
         default=None,
-        help="If set, use batched generation with this batch size"
+        help="Number of prompts per generation batch (default: all prompts in a single batch)"
     )
     parser.add_argument(
         "--doc-chunk-num",
