@@ -89,7 +89,7 @@ The base setting concatenates all preceding context chunks up to the current tim
 python src/run_inference_vllm.py \
   --system-prompt-file data/prompt/oaks-b/system_common_babi.txt \
   --user-prompt-file data/prompt/oaks-b/user_babi.txt \
-  --model Qwen3-30B-A3B-Instruct-2507 \
+  --model Qwen/Qwen3-30B-A3B-Instruct-2507 \
   --gpu-memory-utilization 0.8 \
   --max-model-len 133000 \
   --max-doc-tokens 128000 \
@@ -110,7 +110,7 @@ python src/run_inference_vllm.py \
 python src/run_inference_vllm.py \
   --system-prompt-file data/prompt/oaks-n/system_common_novel.txt \
   --user-prompt-file data/prompt/oaks-n/user_novel.txt \
-  --model Qwen3-30B-A3B-Instruct-2507 \
+  --model Qwen/Qwen3-30B-A3B-Instruct-2507 \
   --gpu-memory-utilization 0.8 \
   --max-model-len 133000 \
   --max-doc-tokens 128000 \
@@ -183,6 +183,26 @@ python src/run_inference_vllm.py \
 |---|---|
 | `--rag-corpus-path` | Path to the directory containing precomputed RAG retrieval results |
 | `--rag-k` | Number of top chunks to retrieve per query|
+| `--rolling` | If set (RAG + rolling window), use the most recent `N` chunks plus the top `--rag-k` chunks retrieved from before that window. The paper uses `--rag-k 15 --rolling 15` |
+
+### Evaluation
+
+Score the output JSONL against the dataset file used for inference:
+
+```bash
+python src/evaluate.py \
+  --corpus-file data/oaks-babi/oaks-b.128k_split_2k.json \
+  --predictions path/to/output/babi.jsonl
+```
+
+This reports the metrics below (in %), overall and broken down by the number of answer transitions and by question type (OAKS-BABI) or book length (OAKS-Novel). A *phase* is a run of consecutive time intervals with the same ground-truth answer.
+
+| Metric | Description |
+|---|---|
+| ACC | Accuracy: intervals answered correctly |
+| AL (↓) | Acquisition Latency: wrong intervals before the first correct answer in a phase |
+| DS (↓) | Distraction Susceptibility: wrong intervals after the first correct answer in a phase |
+| PM (↓) | Phase Miss rate: intervals in phases that are never answered correctly |
 
 ---
 
